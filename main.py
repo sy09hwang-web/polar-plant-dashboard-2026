@@ -72,15 +72,127 @@ def std_cols(df):
         if c in ("time", "개체번호"):
             continue
         if not pd.api.types.is_numeric_dtype(df[c]):
-            num = pd.to_numeric(
-                df[c].astype(str).str.replace(",", "").str.extract(r"(-?\d+\.?\d*)")[0],
-                errors="coerce"
-            )
+            cleaned = df[c].astype(str).str.replace(",", "")
+            extracted = cleaned.str.extract(r"(-?\d+\.?\d*)")[0]
+            num = pd.to_numeric(extracted, errors="coerce")
             if num.notna().mean() >= 0.5:
                 df[c] = num
 
-    if "생중량" not in df.columns and {"지상부 질량", "지하부 질량"} <= set(df.columns):
-        df["생중량"] = df["지상부 질량"] + df["지하부 질량"]
+    if "생중량" not in df.columns:
+        if {"지상부 질량", "지하부 질량"} <= set(df.columns):
+            df["생중량"] = df["지상부 질량"] + df["지하부 질량"]
 
     if "time" in df.columns:
-        t = df["time"].astype(str
+        t = df["time"].astype(str)
+        t = t.str.strip()
+        parsed = pd.to_datetime(t, errors="coerce", format="mixed")
+        bad = parsed.isna() & t.str.match(r"^\d{8}_\d{1,2}\$")
+        if bad.any():
+            parts = t[bad].str.split("_", expand=True)
+            d_part = pd.to_datetime(parts[0], format="%Y%m%d")
+            h_part = pd.to_timedelta(parts[1].astype(int), unit="h")
+            parsed[bad] = d_part + h_part
+        df["time"] = parsed
+
+    return df
+
+# ==========================================
+# 파일 읽기 함수 (CSV 및 Excel 지원)
+# ==========================================
+def read_data_file(file):
+    name = file.name.lower()
+    data = file.getvalue()
+    try:
+        if name.endswith(".xlsx") or name.endswith(".xls"):
+            return pd.read_excel(io.BytesIO(data))
+        else:
+            for enc in ("utf-8-sig", "cp949"):
+                try:
+                    return pd.read_csv(io.BytesIO(data), encoding=enc)
+                except Exception:
+                    pass
+    except Exception as e:
+        st.error(f"파일을 읽는 중 오류가 발생했습니다: {e}")
+    return pd.DataFrame()
+
+# ==========================================
+# 학교명 추출 (파일명 앞부분)
+# ==========================================
+def extract_school_name(filename):
+    base = os.path.basename(filename)
+    name = base.rsplit(".", 1)[0]
+    parts = name.replace("_", " ").replace("-", " ").split()
+    return parts[0] if parts else name
+
+# ==========================================
+# Plotly 폰트 설정 헬퍼
+# ==========================================
+def set_fig_font(fig):
+    font_dict = dict(family="Malgun Gothic, Apple SD Gothic Neo, sans-serif")
+    fig.update_layout(font=font_dict)
+
+# ==========================================
+# 사이드바: 파일 업로드
+# ==========================================
+st.sidebar.title("📁 데이터 업로드")
+env_file = st.sidebar.file_uploader(
+    "환경 데이터 파일 (CSV 또는 Excel)",
+    type=["csv", "xlsx", "xls"]
+)
+growth_file = st.sidebar.file_uploader(
+    "생육 데이터 파일 (CSV 또는 Excel)",
+    type=["csv", "xlsx", "xls"]
+)
+
+if env_file is None and growth_file is None:
+    st.info("왼쪽 사이드바에서 인천아라고등학교 환경 및 생육 데이터 파일을 업로드해 주세요.")
+    st.stop()
+
+env_df = None
+growth_df = None
+
+if env_file is not None:
+    with st.spinner("환경 데이터를 읽는 중..."):
+        raw_env = read_data_file(env_file)
+        if not raw_env.empty:
+            env_df = std_cols(raw_env)
+
+if growth_file is not None:
+    with st.spinner("생육 데이터를 읽는 중..."):
+        raw_growth = read_data_file(growth_file)
+        if not raw_growth.empty:
+            growth_df = std_cols(raw_growth)
+
+# 학교명 추출 및 표시
+school_name = None
+if env_file is not None:
+    school_name = extract_school_name(env_file.name)
+elif growth_file is not None:
+    school_name = extract_school_name(growth_file.name)
+
+if school_name:
+    st.sidebar.success(f"불러온 학교: {school_name}")
+
+# ==========================================
+# 메인 화면 제목 및 탭 구성
+# ==========================================
+display_school = school_name or "인천아라고등학교"
+st.title(f"🌱 {display_school} 생육·환경 분석 대시보드")
+
+tab1, tab2, tab3 = st.tabs(["🌡️ 환경 데이터", "🌿 생육 데이터", "📊 종합 분석"])
+
+labels_map = {
+    "temperature": "온도 (°C)",
+    "humidity": "습도 (%)",
+    "ph": "pH",
+    "ec": "EC (mS/cm)",
+    "수온": "수온 (°C)",
+    "CO2": "CO2 (ppm)"
+}
+
+# ==========================================
+# 탭 1: 환경 데이터
+# ==========================================
+with tab1:
+    try:
+        if env_df is None or env
