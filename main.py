@@ -77,7 +77,7 @@ def std_cols(df):
     if "time" in df.columns:
         t = df["time"].astype(str).str.strip()
         parsed = pd.to_datetime(t, errors="coerce", format="mixed")
-        bad = parsed.isna() & t.str.match(r"^\d{8}_\d{1,2}\$")
+        bad = parsed.isna() & t.str.match(r"^\d{8}_\d{1,2}$")
         if bad.any():
             parts = t[bad].str.split("_", expand=True)
             parsed[bad] = pd.to_datetime(parts[0], format="%Y%m%d") + \
@@ -234,4 +234,245 @@ with tab1:
                                 go.Scatter(
                                     x=plot_df["time"], y=slope * x_num + intercept,
                                     mode="lines", name=f"{label} 추세",
-                                    line=dict(dash="dot",
+                                    line=dict(dash="dot", color="crimson", width=1.5)
+                                ),
+                                row=i, col=1
+                            )
+                fig_env.update_layout(height=190 * n + 80, showlegend=False, hovermode="x unified")
+                set_fig_font(fig_env)
+                st.plotly_chart(fig_env, width="stretch")
+
+            st.divider()
+
+            # 환경 데이터 테이블
+            display_cols = ["time"] + avail_env_keys if "time" in env_df.columns else avail_env_keys
+            if display_cols:
+                st.markdown("**📋 환경 데이터 원본 (최신순)**")
+                sort_col = "time" if "time" in display_cols else display_cols[0]
+                st.dataframe(env_df[display_cols].sort_values(sort_col, ascending=False), width="stretch")
+    except Exception as e:
+        st.warning(f"⚠️ 환경 데이터를 표시하는 중 오류가 발생했습니다: {e}")
+
+# ─────────────────────────────────────────────
+# 탭 2: 생육 데이터
+# ─────────────────────────────────────────────
+with tab2:
+    try:
+        sel_grow_group = st.selectbox("분석할 그룹 선택 (생육)", group_names, key="sel_grow") if len(group_names) > 1 else group_names[0]
+        growth_df = groups[sel_grow_group]["growth"]
+
+        if growth_df is None or growth_df.empty:
+            st.info(f"[{sel_grow_group}] 생육 CSV가 업로드되지 않았거나 데이터가 없습니다.")
+        else:
+            if "개체번호" in growth_df.columns and growth_df["개체번호"].notna().any():
+                ids = growth_df["개체번호"].dropna()
+                st.caption(f"📋 총 개체 수: {len(ids)}개  |  개체번호 범위: {ids.min()} ~ {ids.max()}")
+
+            # 생육 지표 요약 카드 (6개 지표 모두 표시)
+            avail_grow_keys = [k for k in GROWTH_META.keys() if k in growth_df.columns]
+            mcols = st.columns(len(avail_grow_keys) if avail_grow_keys else 4)
+            for col, key in zip(mcols, avail_grow_keys):
+                label = GROWTH_META[key]
+                vals = growth_df[key].dropna()
+                if len(vals) >= 1:
+                    col.metric(label, f"{vals.mean():.2f}", help=f"최소: {vals.min():.2f} / 최대: {vals.max():.2f}")
+                else:
+                    col.metric(label, "데이터 부족")
+
+            st.divider()
+
+            # 개체별 생중량 막대그래프 (상위·하위 3개 강조)
+            if "생중량" in growth_df.columns and "개체번호" in growth_df.columns:
+                gx = growth_df[["개체번호", "생중량"]].dropna()
+                if len(gx) >= 2:
+                    gx_sorted = gx.sort_values("생중량", ascending=False).reset_index(drop=True)
+                    top3 = set(gx_sorted.head(3)["개체번호"].values)
+                    bottom3 = set(gx_sorted.tail(3)["개체번호"].values)
+                    colors = [
+                        "#2ecc71" if oid in top3 else ("#e74c3c" if oid in bottom3 else "#95a5a6")
+                        for oid in gx_sorted["개체번호"]
+                    ]
+                    fig_bar = go.Figure(go.Bar(
+                        x=gx_sorted["개체번호"].astype(str),
+                        y=gx_sorted["생중량"],
+                        marker_color=colors,
+                        text=gx_sorted["생중량"].round(2),
+                        textposition="outside"
+                    ))
+                    fig_bar.update_layout(
+                        title=f"[{sel_grow_group}] 개체별 생중량 순위 (초록: 상위 3, 빨강: 하위 3)",
+                        xaxis_title="개체번호",
+                        yaxis_title="생중량 (g)",
+                        height=430
+                    )
+                    set_fig_font(fig_bar)
+                    st.plotly_chart(fig_bar, width="stretch")
+
+            st.divider()
+
+            # 산점도 분석 (3열 배치)
+            scatter_pairs = [
+                ("잎 수", "생중량", "잎 수 vs 생중량"),
+                ("지상부 길이", "생중량", "지상부 길이 vs 생중량"),
+                ("지상부 질량", "지하부 질량", "지상부 질량 vs 지하부 질량"),
+            ]
+            sc_cols = st.columns(3)
+            for sc_col, (xkey, ykey, title) in zip(sc_cols, scatter_pairs):
+                with sc_col:
+                    if xkey in growth_df.columns and ykey in growth_df.columns:
+                        gxy = growth_df[[xkey, ykey]].dropna()
+                        if len(gxy) >= 2:
+                            x_v, y_v = gxy[xkey].values, gxy[ykey].values
+                            slope, intercept = np.polyfit(x_v, y_v, 1)
+                            r = np.corrcoef(x_v, y_v)[0, 1]
+                            fig_sc = go.Figure()
+                            fig_sc.add_trace(go.Scatter(
+                                x=x_v, y=y_v, mode="markers",
+                                marker=dict(size=8, color="steelblue", opacity=0.75), name="개체"
+                            ))
+                            x_line = np.array([x_v.min(), x_v.max()])
+                            fig_sc.add_trace(go.Scatter(
+                                x=x_line, y=slope * x_line + intercept, mode="lines",
+                                name=f"추세 (r={r:.2f})", line=dict(color="orange", dash="dot", width=2)
+                            ))
+                            fig_sc.update_layout(
+                                title=f"{title} (r={r:.2f})",
+                                xaxis_title=GROWTH_META.get(xkey, xkey),
+                                yaxis_title=GROWTH_META.get(ykey, ykey),
+                                height=350, showlegend=False
+                            )
+                            set_fig_font(fig_sc)
+                            st.plotly_chart(fig_sc, width="stretch")
+
+            st.divider()
+
+            # 생중량 상위/하위 개체 테이블
+            if "생중량" in growth_df.columns and "개체번호" in growth_df.columns:
+                gx2 = growth_df[["개체번호"] + avail_grow_keys].dropna(subset=["생중량"]).sort_values("생중량", ascending=False)
+                if len(gx2) >= 2:
+                    c1, c2 = st.columns(2)
+                    with c1:
+                        st.markdown("**🏆 생중량 상위 5개체**")
+                        st.dataframe(gx2.head(5), width="stretch", hide_index=True)
+                    with c2:
+                        st.markdown("**🔻 생중량 하위 5개체**")
+                        st.dataframe(gx2.tail(5).sort_values("생중량"), width="stretch", hide_index=True)
+
+            st.divider()
+
+            # 전체 생육 데이터 테이블 & 다운로드
+            grow_display = [c for c in growth_df.columns if c != "time"]
+            if grow_display:
+                st.markdown("**📋 전체 생육 데이터**")
+                sort_g = "개체번호" if "개체번호" in grow_display else grow_display[0]
+                st.dataframe(growth_df[grow_display].sort_values(sort_g), width="stretch", hide_index=True)
+
+            csv_out = growth_df.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                label=f"📥 [{sel_grow_group}] 표준화 생육 데이터 CSV 다운로드",
+                data=csv_out,
+                file_name=f"{sel_grow_group}_생육데이터.csv",
+                mime="text/csv"
+            )
+    except Exception as e:
+        st.warning(f"⚠️ 생육 데이터를 표시하는 중 오류가 발생했습니다: {e}")
+
+# ─────────────────────────────────────────────
+# 탭 3: 종합 및 그룹 비교 분석
+# ─────────────────────────────────────────────
+with tab3:
+    try:
+        st.markdown("### 🔗 환경·생육 종합 및 그룹 간 비교 분석")
+
+        # 1. 환경 데이터 일별 추이 (단일 또는 다중 그룹 겹쳐 그리기)
+        env_groups = {g: d["env"] for g, d in groups.items() if d["env"] is not None and not d["env"].empty and "time" in d["env"].columns}
+        if env_groups:
+            st.markdown("#### 1) 일별 평균 환경 변화 비교")
+            all_env_keys = [k for k in ENV_META.keys() if any(k in df.columns for df in env_groups.values())]
+            if all_env_keys:
+                rows_n = (len(all_env_keys) + 1) // 2
+                fig_daily = make_subplots(
+                    rows=rows_n, cols=2,
+                    subplot_titles=[ENV_META[k][0] for k in all_env_keys],
+                    vertical_spacing=0.1
+                )
+                palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"]
+                for g_idx, (g_name, edf) in enumerate(env_groups.items()):
+                    ets = edf.copy()
+                    ets["date"] = pd.to_datetime(ets["time"].dt.date)
+                    for idx, key in enumerate(all_env_keys):
+                        if key in ets.columns:
+                            daily = ets.groupby("date")[key].mean().reset_index()
+                            r, c = idx // 2 + 1, idx % 2 + 1
+                            fig_daily.add_trace(
+                                go.Scatter(
+                                    x=daily["date"], y=daily[key],
+                                    mode="lines+markers", name=g_name,
+                                    legendgroup=g_name, showlegend=(idx == 0),
+                                    line=dict(color=palette[g_idx % len(palette)], width=2),
+                                    marker=dict(size=4)
+                                ),
+                                row=r, col=c
+                            )
+                fig_daily.update_layout(height=260 * rows_n + 60, hovermode="x unified")
+                set_fig_font(fig_daily)
+                st.plotly_chart(fig_daily, width="stretch")
+
+        st.divider()
+
+        # 2. 생육 결과 분포 비교 (박스플롯 및 요약 통계)
+        grow_groups = {g: d["growth"] for g, d in groups.items() if d["growth"] is not None and not d["growth"].empty}
+        if grow_groups:
+            st.markdown("#### 2) 생육 지표 요약 통계 및 분포 비교")
+            combined_growth = []
+            for g_name, gdf in grow_groups.items():
+                tmp = gdf.copy()
+                tmp["그룹"] = g_name
+                combined_growth.append(tmp)
+            comb_df = pd.concat(combined_growth, ignore_index=True)
+
+            avail_g_keys = [k for k in GROWTH_META.keys() if k in comb_df.columns]
+            if len(grow_groups) > 1 and avail_g_keys:
+                box_cols = st.columns(3)
+                for idx, key in enumerate(avail_g_keys):
+                    with box_cols[idx % 3]:
+                        fig_box = px.box(
+                            comb_df, x="그룹", y=key, color="그룹", points="all",
+                            title=f"{GROWTH_META[key]} 비교"
+                        )
+                        fig_box.update_layout(height=340, showlegend=False, xaxis_title="")
+                        set_fig_font(fig_box)
+                        st.plotly_chart(fig_box, width="stretch")
+
+            # 그룹별 요약 통계 테이블
+            for g_name, gdf in grow_groups.items():
+                stats_cols = [c for c in GROWTH_META.keys() if c in gdf.columns]
+                if stats_cols:
+                    summary = gdf[stats_cols].describe().round(2)
+                    summary.index = ["개수", "평균", "표준편차", "최소", "25%", "50%", "75%", "최대"]
+                    st.markdown(f"**📊 [{g_name}] 생육 지표 요약 통계**")
+                    st.dataframe(summary, width="stretch")
+
+            st.divider()
+
+            # 3. 생육 지표 간 상관계수 히트맵
+            st.markdown("#### 3) 생육 지표 간 상관계수 행렬")
+            hm_cols = st.columns(len(grow_groups))
+            for hcol, (g_name, gdf) in zip(hm_cols, grow_groups.items()):
+                with hcol:
+                    corr_keys = [c for c in GROWTH_META.keys() if c in gdf.columns]
+                    if len(corr_keys) >= 2:
+                        corr_df = gdf[corr_keys].dropna().corr().round(2)
+                        fig_hm = px.imshow(
+                            corr_df, text_auto=True, color_continuous_scale="RdBu_r",
+                            zmin=-1, zmax=1, title=f"[{g_name}] 상관계수"
+                        )
+                        fig_hm.update_layout(height=400)
+                        set_fig_font(fig_hm)
+                        st.plotly_chart(fig_hm, width="stretch")
+
+        st.info("💡 **분석 가이드**\n"
+                "- **그룹 비교**: 두 그룹의 환경 CSV(예: 인천아라고등학교 vs 익명화)를 모두 올리면 **EC, pH, 수온(water_temp), CO₂** 차이를 일별 그래프로 한눈에 대조할 수 있습니다.\n"
+                "- **생육 상관성**: 생중량과 가장 높은 양의 상관관계를 보이는 지표(잎 수, 지상부 질량, 지하부 질량 등)를 상관계수 히트맵에서 확인해 보세요.")
+    except Exception as e:
+        st.warning(f"⚠️ 종합 분석을 표시하는 중 오류가 발생했습니다: {e}")
