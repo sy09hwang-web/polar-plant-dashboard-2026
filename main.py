@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 # ─────────────────────────────────────────────
-# 페이지 설정 및 스타일 (발표용 가독성 최적화)
+# 페이지 설정 및 스타일
 # ─────────────────────────────────────────────
 st.set_page_config(
     page_title="우리 학교 극지식물 개체별 생육 차이 분석",
@@ -39,26 +39,28 @@ html, body, [class*="css"] {
 """, unsafe_allow_html=True)
 
 # ─────────────────────────────────────────────
-# 데이터 표준화 및 읽기 함수
+# 열 이름 표준화 함수 (띄어쓰기·괄호 완벽 대응)
 # ─────────────────────────────────────────────
 def std_cols(df):
+    if df is None or df.empty:
+        return pd.DataFrame()
     df = df.copy()
     df.columns = [str(c).strip() for c in df.columns]
     rename = {}
     for c in df.columns:
-        k = c.lower().replace(" ", "")
-        if k in ("time", "categories", "시간", "날짜", "datetime", "date"):
+        k = c.lower().replace(" ", "").replace("_", "")
+        if any(w in k for w in ("time", "categories", "시간", "날짜", "datetime", "date")):
             rename[c] = "time"
-        elif k in ("temperature", "온도"):
-            rename[c] = "temperature"
-        elif k in ("humidity", "습도"):
-            rename[c] = "humidity"
-        elif k == "ph":
-            rename[c] = "ph"
-        elif k == "ec":
-            rename[c] = "ec"
-        elif "수온" in k or "watertemp" in k:
+        elif "watertemp" in k or "수온" in k or "물온도" in k:
             rename[c] = "수온"
+        elif any(w in k for w in ("temperature", "temp", "온도")):
+            rename[c] = "temperature"
+        elif any(w in k for w in ("humidity", "습도")):
+            rename[c] = "humidity"
+        elif "ph" in k:
+            rename[c] = "ph"
+        elif "ec" in k:
+            rename[c] = "ec"
         elif "co2" in k or "이산화탄소" in k:
             rename[c] = "CO2"
         elif "생중량" in k:
@@ -109,7 +111,7 @@ def read_data_file(file):
                 return pd.read_excel(io.BytesIO(data))
             except Exception:
                 pass
-        for enc in ("utf-8-sig", "cp949"):
+        for enc in ("utf-8-sig", "cp949", "euc-kr"):
             try:
                 return pd.read_csv(io.BytesIO(data), encoding=enc)
             except Exception:
@@ -118,11 +120,18 @@ def read_data_file(file):
         st.error(f"파일을 읽는 중 오류가 발생했습니다: {e}")
     return pd.DataFrame()
 
+def pair_env_growth(df_a, df_b):
+    """파일 2개를 넣었을 때 환경 데이터와 생육 데이터를 자동으로 올바르게 짝지어 반환"""
+    growth_keys = {"생중량", "잎 수", "지상부 길이", "지하부 길이", "개체번호"}
+    if len(growth_keys & set(df_a.columns)) >= 2:
+        return df_b, df_a
+    return df_a, df_b
+
 def set_fig_font(fig):
     fig.update_layout(font=dict(family="Malgun Gothic, Apple SD Gothic Neo, sans-serif"))
 
 # ─────────────────────────────────────────────
-# 사이드바: 4개 파일 업로드 (미처리구 / 처리구)
+# 사이드바: 4개 파일 업로드
 # ─────────────────────────────────────────────
 st.sidebar.title("📁 실험 데이터 업로드")
 st.sidebar.caption("미생물 미처리구와 처리구의 환경·생육 데이터 총 4개를 업로드하세요.")
@@ -147,10 +156,13 @@ if not (unt_env_file and unt_growth_file and tr_env_file and tr_growth_file):
     st.info("👈 왼쪽 사이드바에서 **미생물 미처리구(환경·생육)**와 **미생물 처리구(환경·생육)** 파일 4개를 모두 업로드하면 분석 결과가 나타납니다.")
     st.stop()
 
-unt_env_df = std_cols(read_data_file(unt_env_file))
-unt_growth_df = std_cols(read_data_file(unt_growth_file))
-tr_env_df = std_cols(read_data_file(tr_env_file))
-tr_growth_df = std_cols(read_data_file(tr_growth_file))
+raw_unt_1 = std_cols(read_data_file(unt_env_file))
+raw_unt_2 = std_cols(read_data_file(unt_growth_file))
+unt_env_df, unt_growth_df = pair_env_growth(raw_unt_1, raw_unt_2)
+
+raw_tr_1 = std_cols(read_data_file(tr_env_file))
+raw_tr_2 = std_cols(read_data_file(tr_growth_file))
+tr_env_df, tr_growth_df = pair_env_growth(raw_tr_1, raw_tr_2)
 
 # ─────────────────────────────────────────────
 # 발표용 4단계 탭 구성
@@ -163,7 +175,7 @@ tab1, tab2, tab3, tab4 = st.tabs([
 ])
 
 # =====================================================================
-# 탭 1: 실험 개요 (예시 사이트의 실험 개요란 구조 반영)
+# 탭 1: 실험 개요
 # =====================================================================
 with tab1:
     st.markdown("### 🎯 연구 배경 및 가설")
@@ -234,7 +246,6 @@ with tab1:
         })
     st.dataframe(pd.DataFrame(env_rows), use_container_width=True, hide_index=True)
 
-    # 일평균 물 온도 및 pH 변화 시각화 (보고서 그래프 1 반영)
     if "time" in unt_env_df.columns and "time" in tr_env_df.columns:
         st.markdown("#### 📉 재배 기간 중 주요 환경 변화 (일평균 물 온도 및 pH)")
         u_daily = unt_env_df.set_index("time").resample("D").mean(numeric_only=True).reset_index()
@@ -268,11 +279,11 @@ with tab2:
     ]
     mcols = st.columns(4)
     for idx, (col, label, p_text) in enumerate(metrics_info):
-        u_val = unt_growth_df[col].mean() if col in unt_growth_df.columns else 0
-        t_val = tr_growth_df[col].mean() if col in tr_growth_df.columns else 0
+        u_val = unt_growth_df[col].dropna().mean() if col in unt_growth_df.columns else 0
+        t_val = tr_growth_df[col].dropna().mean() if col in tr_growth_df.columns else 0
         with mcols[idx]:
             st.metric(
-                label=f"{label}",
+                label=label,
                 value=f"처리 {t_val:.2f} / 미처리 {u_val:.2f}",
                 delta=p_text,
                 delta_color="off"
@@ -280,47 +291,78 @@ with tab2:
 
     st.divider()
 
-    # 1. 4개 항목 상자그림 (한눈에 비교하기 쉽도록 4개 서브플롯으로 분리)
-    st.markdown("#### 📦 그룹별 생육 지표 분포 비교 (상자그림)")
-    st.caption("상자와 평균점(◆)의 높이가 두 그룹 모두 비슷하게 겹쳐 있어, 미생물 처리에 따른 뚜렷한 생육 차이가 없음을 보여줍니다.")
+    # 1. 4개 항목 상자그림 (2x2 격자로 넓고 선명하게 배치)
+    st.markdown("#### 📦 그룹별 생육 지표 분포 비교 (상자그림 & 개별 개체 분포)")
+    st.caption("상자와 평균점(점선)의 높이가 두 그룹 모두 비슷하게 겹쳐 있어, 미생물 처리에 따른 뚜렷한 생육 차이가 없음을 보여줍니다.")
 
     fig_box = make_subplots(
-        rows=1, cols=4,
-        subplot_titles=["생중량 (g) [p=0.84]", "잎 수 (장) [p=0.40]", "지상부 길이 (mm) [p=0.19]", "지하부 길이 (mm) [p=0.24]"]
+        rows=2, cols=2,
+        subplot_titles=[
+            "1. 생중량 (g) [p = 0.84]",
+            "2. 잎 수 (장) [p = 0.40]",
+            "3. 지상부 길이 (mm) [p = 0.19]",
+            "4. 지하부 길이 (mm) [p = 0.24]"
+        ],
+        vertical_spacing=0.14,
+        horizontal_spacing=0.10
     )
-    box_cols = ["생중량", "잎 수", "지상부 길이", "지하부 길이"]
-    for i, col in enumerate(box_cols, 1):
+    box_positions = [
+        ("생중량", 1, 1),
+        ("잎 수", 1, 2),
+        ("지상부 길이", 2, 1),
+        ("지하부 길이", 2, 2)
+    ]
+    for col, r, c in box_positions:
         if col in unt_growth_df.columns and col in tr_growth_df.columns:
             fig_box.add_trace(go.Box(
-                y=unt_growth_df[col], name="미처리구",
-                marker_color="#7f8c8d", boxmean=True, showlegend=(i == 1)
-            ), row=1, col=i)
+                y=unt_growth_df[col].dropna(),
+                name="미생물 미처리구",
+                marker_color="#7f8c8d",
+                boxmean=True,
+                boxpoints="all",
+                jitter=0.3,
+                pointpos=-1.6,
+                showlegend=(r == 1 and c == 1)
+            ), row=r, col=c)
             fig_box.add_trace(go.Box(
-                y=tr_growth_df[col], name="처리구",
-                marker_color="#2ecc71", boxmean=True, showlegend=(i == 1)
-            ), row=1, col=i)
+                y=tr_growth_df[col].dropna(),
+                name="미생물 처리구",
+                marker_color="#2ecc71",
+                boxmean=True,
+                boxpoints="all",
+                jitter=0.3,
+                pointpos=-1.6,
+                showlegend=(r == 1 and c == 1)
+            ), row=r, col=c)
 
-    fig_box.update_layout(height=420, legend=dict(orientation="h", yanchor="bottom", y=1.08, xanchor="right", x=1))
+    fig_box.update_layout(
+        height=680,
+        legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1)
+    )
     set_fig_font(fig_box)
     st.plotly_chart(fig_box, use_container_width=True)
+
+    st.divider()
 
     # 2. 생중량 분포 히스토그램 + 평균선
     if "생중량" in unt_growth_df.columns and "생중량" in tr_growth_df.columns:
         st.markdown("#### 📊 그룹별 생중량 분포 비교 (점선 = 그룹 평균)")
-        u_mean_w = unt_growth_df["생중량"].mean()
-        t_mean_w = tr_growth_df["생중량"].mean()
+        u_w = unt_growth_df["생중량"].dropna()
+        t_w = tr_growth_df["생중량"].dropna()
+        u_mean_w = u_w.mean()
+        t_mean_w = t_w.mean()
 
         fig_hist = go.Figure()
         fig_hist.add_trace(go.Histogram(
-            x=unt_growth_df["생중량"], name=f"미생물 미처리구 (평균 {u_mean_w:.2f}g)",
-            marker_color="#7f8c8d", opacity=0.6, xbins=dict(start=7, end=27, size=2)
+            x=u_w, name=f"미생물 미처리구 (평균 {u_mean_w:.2f}g)",
+            marker_color="#7f8c8d", opacity=0.65, xbins=dict(start=6, end=28, size=2)
         ))
         fig_hist.add_trace(go.Histogram(
-            x=tr_growth_df["생중량"], name=f"미생물 처리구 (평균 {t_mean_w:.2f}g)",
-            marker_color="#2ecc71", opacity=0.6, xbins=dict(start=7, end=27, size=2)
+            x=t_w, name=f"미생물 처리구 (평균 {t_mean_w:.2f}g)",
+            marker_color="#2ecc71", opacity=0.65, xbins=dict(start=6, end=28, size=2)
         ))
-        fig_hist.add_vline(x=u_mean_w, line_dash="dash", line_color="#555555", line_width=2)
-        fig_hist.add_vline(x=t_mean_w, line_dash="dash", line_color="#1e8449", line_width=2)
+        fig_hist.add_vline(x=u_mean_w, line_dash="dash", line_color="#555555", line_width=2.5)
+        fig_hist.add_vline(x=t_mean_w, line_dash="dash", line_color="#1e8449", line_width=2.5)
 
         fig_hist.update_layout(
             barmode="overlay", xaxis_title="생중량 (g)", yaxis_title="개체 수",
@@ -330,7 +372,7 @@ with tab2:
         st.plotly_chart(fig_hist, use_container_width=True)
 
 # =====================================================================
-# 탭 3: 생중량 결정 핵심 요인 (상위 25% vs 하위 25% & 회귀 예측)
+# 탭 3: 생중량 결정 핵심 요인
 # =====================================================================
 with tab3:
     st.markdown("### 🏆 그렇다면 무엇이 식물의 생중량을 결정했을까?")
@@ -342,10 +384,10 @@ with tab3:
     t_temp["그룹"] = "미생물 처리구"
     all_df = pd.concat([u_temp, t_temp], ignore_index=True)
 
-    # 1. 상위 25% vs 하위 25% 비교 (보고서 3.3절 반영)
+    # 1. 상위 25% vs 하위 25% 비교
     if "생중량" in all_df.columns:
         sorted_df = all_df.dropna(subset=["생중량"]).sort_values("생중량", ascending=False).reset_index(drop=True)
-        n_q = max(1, int(len(sorted_df) * 0.25))  # 전체 66개체 중 상위 16개, 하위 16개
+        n_q = max(1, int(len(sorted_df) * 0.25))
         top_q = sorted_df.head(n_q)
         bot_q = sorted_df.tail(n_q)
 
@@ -374,7 +416,7 @@ with tab3:
 
     st.divider()
 
-    # 2. 상관계수 히트맵 & 잎 수-생중량 선형회귀 산점도 (나란히 배치)
+    # 2. 상관계수 히트맵 & 잎 수-생중량 선형회귀 산점도
     col_left, col_right = st.columns([1, 1.3])
 
     with col_left:
@@ -423,7 +465,7 @@ with tab3:
             st.plotly_chart(fig_reg, use_container_width=True)
 
 # =====================================================================
-# 탭 4: 한계점 및 결론 (보고서 4~6절 발표용 요약)
+# 탭 4: 한계점 및 결론
 # =====================================================================
 with tab4:
     st.markdown("### 📝 최종 결론 및 향후 개선 방향")
