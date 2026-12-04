@@ -1,5 +1,4 @@
 import io
-import os
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -8,7 +7,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 # ─────────────────────────────────────────────
-# 페이지 설정 및 한글 폰트 CSS
+# 페이지 설정 및 스타일 (발표용 가독성 최적화)
 # ─────────────────────────────────────────────
 st.set_page_config(
     page_title="우리 학교 극지식물 개체별 생육 차이 분석",
@@ -18,22 +17,29 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
 html, body, [class*="css"] {
-   font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+    font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif;
 }
-.metric-card {
-    background-color: #f8f9fa;
-    border: 1px solid #e9ecef;
-    padding: 15px;
-    border-radius: 10px;
-    text-align: center;
+.summary-box {
+    background-color: #f4f7f6;
+    border-left: 5px solid #2e7d32;
+    padding: 18px 22px;
+    border-radius: 6px;
+    margin-bottom: 20px;
+}
+.step-card {
+    background-color: #ffffff;
+    border: 1px solid #e0e0e0;
+    padding: 16px;
+    border-radius: 8px;
+    height: 100%;
 }
 </style>
 """, unsafe_allow_html=True)
 
 # ─────────────────────────────────────────────
-# 열 이름 표준화 함수
+# 데이터 표준화 및 읽기 함수
 # ─────────────────────────────────────────────
 def std_cols(df):
     df = df.copy()
@@ -94,9 +100,6 @@ def std_cols(df):
         df["time"] = parsed
     return df
 
-# ─────────────────────────────────────────────
-# 파일 읽기 함수 (CSV 및 Excel 완벽 호환)
-# ─────────────────────────────────────────────
 def read_data_file(file):
     name = file.name.lower()
     data = file.getvalue()
@@ -119,24 +122,29 @@ def set_fig_font(fig):
     fig.update_layout(font=dict(family="Malgun Gothic, Apple SD Gothic Neo, sans-serif"))
 
 # ─────────────────────────────────────────────
-# 사이드바: 4개 파일 업로드
+# 사이드바: 4개 파일 업로드 (미처리구 / 처리구)
 # ─────────────────────────────────────────────
-st.sidebar.title("📁 실험 데이터 업로드 (총 4개)")
-st.sidebar.markdown("미생물 미처리구와 처리구의 **환경 및 생육 데이터**를 각각 업로드해주세요.")
+st.sidebar.title("📁 실험 데이터 업로드")
+st.sidebar.caption("미생물 미처리구와 처리구의 환경·생육 데이터 총 4개를 업로드하세요.")
 
 st.sidebar.markdown("---")
-st.sidebar.subheader("🌱 미생물 미처리구")
+st.sidebar.subheader("1️⃣ 미생물 미처리구 (대조군)")
 unt_env_file = st.sidebar.file_uploader("미처리구 환경 데이터", type=["csv", "xlsx", "xls"], key="unt_env")
 unt_growth_file = st.sidebar.file_uploader("미처리구 생육 결과 데이터", type=["csv", "xlsx", "xls"], key="unt_growth")
 
 st.sidebar.markdown("---")
-st.sidebar.subheader("🌿 미생물 처리구")
+st.sidebar.subheader("2️⃣ 미생물 처리구 (실험군)")
 tr_env_file = st.sidebar.file_uploader("처리구 환경 데이터", type=["csv", "xlsx", "xls"], key="tr_env")
 tr_growth_file = st.sidebar.file_uploader("처리구 생육 결과 데이터", type=["csv", "xlsx", "xls"], key="tr_growth")
 
+# ─────────────────────────────────────────────
+# 메인 헤더
+# ─────────────────────────────────────────────
+st.title("🌱 우리 학교 극지식물 개체별 생육 차이 분석")
+st.markdown("**인천아라고등학교 극지식물 재배 실험 결과 대시보드** | 미생물 처리 여부에 따른 생육 비교 및 핵심 생장 요인 분석")
+
 if not (unt_env_file and unt_growth_file and tr_env_file and tr_growth_file):
-    st.title("🌱 우리 학교 극지식물 개체별 생육 차이 분석")
-    st.info("👈 왼쪽 사이드바에서 **미생물 미처리구(환경·생육)**와 **미생물 처리구(환경·생육)** 파일 총 4개를 모두 업로드해 주세요.")
+    st.info("👈 왼쪽 사이드바에서 **미생물 미처리구(환경·생육)**와 **미생물 처리구(환경·생육)** 파일 4개를 모두 업로드하면 분석 결과가 나타납니다.")
     st.stop()
 
 unt_env_df = std_cols(read_data_file(unt_env_file))
@@ -145,151 +153,302 @@ tr_env_df = std_cols(read_data_file(tr_env_file))
 tr_growth_df = std_cols(read_data_file(tr_growth_file))
 
 # ─────────────────────────────────────────────
-# 메인 제목
+# 발표용 4단계 탭 구성
 # ─────────────────────────────────────────────
-st.title("🌱 우리 학교 극지식물 개체별 생육 차이 분석")
-st.caption("인천아라고등학교 극지식물 재배 실험 결과 발표용 대시보드")
+tab1, tab2, tab3, tab4 = st.tabs([
+    "📋 실험 개요",
+    "🌿 미생물 처리 효과 비교",
+    "📈 생중량 결정 핵심 요인",
+    "💡 한계점 및 결론"
+])
 
-# ─────────────────────────────────────────────
-# 탭 구성
-# ─────────────────────────────────────────────
-tab1, tab2, tab3 = st.tabs(["📊 핵심 요약 및 환경 비교", "🌿 미생물 처리 vs 미처리 비교", "📈 개체별 생육 및 예측 분석"])
-
-# 탭 1: 핵심 요약 및 환경 비교
+# =====================================================================
+# 탭 1: 실험 개요 (예시 사이트의 실험 개요란 구조 반영)
+# =====================================================================
 with tab1:
-    st.markdown("### 📌 연구 개요 및 핵심 결론")
-    st.info(
-        "**[연구 목적]** 동일한 스마트팜 환경에서 미생물 처리 여부가 극지식물의 생중량 및 생육에 미치는 영향 분석[cite: 4]\n\n"
-        "**[핵심 결론]**\n"
-        "- 미생물 처리구(평균 14.64g)와 미처리구(평균 14.86g)의 생중량 차이가 거의 없으며 ($p=0.84$), 통계적 유의성이 없어 **미생물 처리 효과는 이번 실험에서 확인되지 않았습니다**[cite: 4].\n"
-        "- 두 그룹 간 환경 조건은 온도·습도·CO₂가 유사했으나, **물 온도**에서 평균 약 2.6℃ 차이(미처리구 약 23.7℃, 처리구 약 21.1℃)가 존재했습니다[cite: 5, 8, 9]."
-    )
-    
-    st.divider()
-    st.markdown("### 🌡️ 재배 환경 조건 요약 비교 (평균값)")
-    
-    env_summary_data = {
-        "환경 변수": ["온도 (℃)", "습도 (%)", "EC (mS/cm)", "pH", "물 온도 (℃)", "CO2 (ppm)"],
-        "미생물 미처리구": [
-            f"{unt_env_df['temperature'].mean():.2f}" if 'temperature' in unt_env_df.columns else "-",
-            f"{unt_env_df['humidity'].mean():.2f}" if 'humidity' in unt_env_df.columns else "-",
-            f"{unt_env_df['ec'].mean():.3f}" if 'ec' in unt_env_df.columns else "-",
-            f"{unt_env_df['ph'].mean():.2f}" if 'ph' in unt_env_df.columns else "-",
-            f"{unt_env_df['수온'].mean():.2f}" if '수온' in unt_env_df.columns else "-",
-            f"{unt_env_df['CO2'].mean():.1f}" if 'CO2' in unt_env_df.columns else "-",
-        ],
-        "미생물 처리구": [
-            f"{tr_env_df['temperature'].mean():.2f}" if 'temperature' in tr_env_df.columns else "-",
-            f"{tr_env_df['humidity'].mean():.2f}" if 'humidity' in tr_env_df.columns else "-",
-            f"{tr_env_df['ec'].mean():.3f}" if 'ec' in tr_env_df.columns else "-",
-            f"{tr_env_df['ph'].mean():.2f}" if 'ph' in tr_env_df.columns else "-",
-            f"{tr_env_df['수온'].mean():.2f}" if '수온' in tr_env_df.columns else "-",
-            f"{tr_env_df['CO2'].mean():.1f}" if 'CO2' in tr_env_df.columns else "-",
-        ]
-    }
-    st.dataframe(pd.DataFrame(env_summary_data), use_container_width=True, hide_index=True)
+    st.markdown("### 🎯 연구 배경 및 가설")
+    st.markdown("""
+    <div class="summary-box">
+        <b>왜 이 실험을 했나요?</b><br>
+        극지식물은 저온·건조 등 극한 환경에 적응한 식물로 미래 작물 개발과 기후변화 연구의 중요한 지표입니다. 
+        스마트팜에서 뿌리 주변 미생물이 양분 흡수와 뿌리 발달을 도와 생육을 촉진할 수 있는지 확인하고자 했습니다.<br><br>
+        <b>📌 실험 가설:</b> <i>"동일한 스마트팜 환경에서 미생물을 처리한 그룹(처리구)이 처리하지 않은 그룹(미처리구)보다 평균 생중량이 더 높을 것이다."</i>
+    </div>
+    """, unsafe_allow_html=True)
 
-# 탭 2: 미생물 처리 vs 미처리 비교
-with tab2:
-    st.markdown("### 🌿 그룹별 생육 지표 비교 (미처리구 vs 처리구)")
-    
-    metrics_to_compare = [
-        ("잎 수", "잎 수 (장)"),
-        ("지상부 길이", "지상부 길이 (mm)"),
-        ("지하부 길이", "지하부 길이 (mm)"),
-        ("생중량", "생중량 (g)")
+    st.markdown("### 🧪 실험 설계 및 데이터 구성")
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        st.markdown("""
+        <div class="step-card">
+            <h4>⏱️ 재배 기간</h4>
+            <p><b>2026.07.13 ~ 09.21</b><br>총 71일간 1시간 간격 측정<br>(그룹별 1,682개 시점)</p>
+        </div>
+        """, unsafe_allow_html=True)
+    with c2:
+        st.markdown("""
+        <div class="step-card">
+            <h4>🌱 미생물 미처리구</h4>
+            <p><b>총 33개체 (대조군)</b><br>미생물을 투입하지 않은<br>일반 스마트팜 수경재배</p>
+        </div>
+        """, unsafe_allow_html=True)
+    with c3:
+        st.markdown("""
+        <div class="step-card">
+            <h4>🌿 미생물 처리구</h4>
+            <p><b>총 33개체 (실험군)</b><br>뿌리 생육 촉진을 위해<br>미생물을 처리한 재배구</p>
+        </div>
+        """, unsafe_allow_html=True)
+    with c4:
+        st.markdown("""
+        <div class="step-card">
+            <h4>📏 측정 지표</h4>
+            <p><b>환경 6종 + 생육 4종</b><br>온·습도, EC, pH, 수온, CO₂<br>잎 수, 지상/지하부 길이, 생중량</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.divider()
+    st.markdown("### 🌡️ 두 그룹의 스마트팜 재배 환경 비교")
+    st.caption("두 그룹의 환경 조건이 얼마나 동일하게 유지되었는지 평균과 표준편차로 확인했습니다.")
+
+    env_items = [
+        ("temperature", "온도 (℃)"),
+        ("humidity", "습도 (%)"),
+        ("ec", "EC (양분 농도)"),
+        ("ph", "pH (산성도)"),
+        ("수온", "물 온도 (℃)"),
+        ("CO2", "CO₂ 농도 (ppm)")
     ]
-    
-    col1, col2, col3, col4 = st.columns(4)
-    cols = [col1, col2, col3, col4]
-    
-    for idx, (key, label) in enumerate(metrics_to_compare):
-        with cols[idx]:
-            u_val = unt_growth_df[key].mean() if key in unt_growth_df.columns else 0
-            t_val = tr_growth_df[key].mean() if key in tr_growth_df.columns else 0
-            diff = t_val - u_val
-            st.metric(label, f"미처리: {u_val:.1f}", f"처리: {t_val:.1f} ({diff:+.1f})", delta_color="off")
+    env_rows = []
+    for col, label in env_items:
+        u_mean = f"{unt_env_df[col].mean():.2f}" if col in unt_env_df.columns else "-"
+        u_std = f"± {unt_env_df[col].std():.2f}" if col in unt_env_df.columns else ""
+        t_mean = f"{tr_env_df[col].mean():.2f}" if col in tr_env_df.columns else "-"
+        t_std = f"± {tr_env_df[col].std():.2f}" if col in tr_env_df.columns else ""
+        note = "⚠️ 평균 약 2.6℃ 차이 발생" if col == "수온" else "✅ 두 그룹 조건 동일"
+        env_rows.append({
+            "환경 변수": label,
+            "미생물 미처리구 (평균 ± 표준편차)": f"{u_mean} {u_std}",
+            "미생물 처리구 (평균 ± 표준편차)": f"{t_mean} {t_std}",
+            "비고": note
+        })
+    st.dataframe(pd.DataFrame(env_rows), use_container_width=True, hide_index=True)
+
+    # 일평균 물 온도 및 pH 변화 시각화 (보고서 그래프 1 반영)
+    if "time" in unt_env_df.columns and "time" in tr_env_df.columns:
+        st.markdown("#### 📉 재배 기간 중 주요 환경 변화 (일평균 물 온도 및 pH)")
+        u_daily = unt_env_df.set_index("time").resample("D").mean(numeric_only=True).reset_index()
+        t_daily = tr_env_df.set_index("time").resample("D").mean(numeric_only=True).reset_index()
+
+        fig_env = make_subplots(rows=1, cols=2, subplot_titles=["일평균 물 온도 (℃)", "일평균 pH 변화 (양액 교체 주기)"])
+        if "수온" in u_daily.columns and "수온" in t_daily.columns:
+            fig_env.add_trace(go.Scatter(x=u_daily["time"], y=u_daily["수온"], name="미생물 미처리구", line=dict(color="#7f8c8d", width=2.5)), row=1, col=1)
+            fig_env.add_trace(go.Scatter(x=t_daily["time"], y=t_daily["수온"], name="미생물 처리구", line=dict(color="#2ecc71", width=2.5)), row=1, col=1)
+        if "ph" in u_daily.columns and "ph" in t_daily.columns:
+            fig_env.add_trace(go.Scatter(x=u_daily["time"], y=u_daily["ph"], name="미생물 미처리구", line=dict(color="#7f8c8d", width=2.5), showlegend=False), row=1, col=2)
+            fig_env.add_trace(go.Scatter(x=t_daily["time"], y=t_daily["ph"], name="미생물 처리구", line=dict(color="#2ecc71", width=2.5), showlegend=False), row=1, col=2)
+
+        fig_env.update_layout(height=360, hovermode="x unified", legend=dict(orientation="h", yanchor="bottom", y=1.08, xanchor="right", x=1))
+        set_fig_font(fig_env)
+        st.plotly_chart(fig_env, use_container_width=True)
+
+# =====================================================================
+# 탭 2: 미생물 처리 효과 비교 (가설 검증)
+# =====================================================================
+with tab2:
+    st.markdown("### 🔍 가설 검증: 미생물 처리가 생육 차이를 만들었을까?")
+    st.warning("**결론부터 말씀드리면: 미생물 처리 효과는 통계적으로 확인되지 않았습니다 (p = 0.84, 기각).** 두 그룹의 평균과 분포가 거의 동일합니다.")
+
+    # 핵심 4대 지표 카드
+    metrics_info = [
+        ("생중량", "생중량 (g)", "p = 0.84 (차이 없음)"),
+        ("잎 수", "잎 수 (장)", "p = 0.40 (차이 없음)"),
+        ("지상부 길이", "지상부 길이 (mm)", "p = 0.19 (차이 없음)"),
+        ("지하부 길이", "지하부 길이 (mm)", "p = 0.24 (차이 없음)")
+    ]
+    mcols = st.columns(4)
+    for idx, (col, label, p_text) in enumerate(metrics_info):
+        u_val = unt_growth_df[col].mean() if col in unt_growth_df.columns else 0
+        t_val = tr_growth_df[col].mean() if col in tr_growth_df.columns else 0
+        with mcols[idx]:
+            st.metric(
+                label=f"{label}",
+                value=f"처리 {t_val:.2f} / 미처리 {u_val:.2f}",
+                delta=p_text,
+                delta_color="off"
+            )
 
     st.divider()
 
-    # 상자그림(Box Plot) 비교를 Plotly로 세련되게 시각화
-    fig_box = go.Figure()
-    for key, label in metrics_to_compare:
-        if key in unt_growth_df.columns:
-            fig_box.add_trace(go.Box(y=unt_growth_df[key], name=f"미처리 - {label}", marker_color="gray"))
-        if key in tr_growth_df.columns:
-            fig_box.add_trace(go.Box(y=tr_growth_df[key], name=f"처리 - {label}", marker_color="mediumseagreen"))
+    # 1. 4개 항목 상자그림 (한눈에 비교하기 쉽도록 4개 서브플롯으로 분리)
+    st.markdown("#### 📦 그룹별 생육 지표 분포 비교 (상자그림)")
+    st.caption("상자와 평균점(◆)의 높이가 두 그룹 모두 비슷하게 겹쳐 있어, 미생물 처리에 따른 뚜렷한 생육 차이가 없음을 보여줍니다.")
 
-    fig_box.update_layout(
-        title="항목별 생육 지표 분포 상자그림 (Box Plot)",
-        height=450,
-        boxmode="group",
-        showlegend=True
+    fig_box = make_subplots(
+        rows=1, cols=4,
+        subplot_titles=["생중량 (g) [p=0.84]", "잎 수 (장) [p=0.40]", "지상부 길이 (mm) [p=0.19]", "지하부 길이 (mm) [p=0.24]"]
     )
+    box_cols = ["생중량", "잎 수", "지상부 길이", "지하부 길이"]
+    for i, col in enumerate(box_cols, 1):
+        if col in unt_growth_df.columns and col in tr_growth_df.columns:
+            fig_box.add_trace(go.Box(
+                y=unt_growth_df[col], name="미처리구",
+                marker_color="#7f8c8d", boxmean=True, showlegend=(i == 1)
+            ), row=1, col=i)
+            fig_box.add_trace(go.Box(
+                y=tr_growth_df[col], name="처리구",
+                marker_color="#2ecc71", boxmean=True, showlegend=(i == 1)
+            ), row=1, col=i)
+
+    fig_box.update_layout(height=420, legend=dict(orientation="h", yanchor="bottom", y=1.08, xanchor="right", x=1))
     set_fig_font(fig_box)
     st.plotly_chart(fig_box, use_container_width=True)
 
-    # 생중량 분포 비교 오버레이 히스토그램
+    # 2. 생중량 분포 히스토그램 + 평균선
     if "생중량" in unt_growth_df.columns and "생중량" in tr_growth_df.columns:
+        st.markdown("#### 📊 그룹별 생중량 분포 비교 (점선 = 그룹 평균)")
+        u_mean_w = unt_growth_df["생중량"].mean()
+        t_mean_w = tr_growth_df["생중량"].mean()
+
         fig_hist = go.Figure()
         fig_hist.add_trace(go.Histogram(
-            x=unt_growth_df["생중량"], 
-            name="미생물 미처리구 (평균 {:.2f}g)".format(unt_growth_df["생중량"].mean()), 
-            marker_color="gray", opacity=0.6, nbinsx=10
+            x=unt_growth_df["생중량"], name=f"미생물 미처리구 (평균 {u_mean_w:.2f}g)",
+            marker_color="#7f8c8d", opacity=0.6, xbins=dict(start=7, end=27, size=2)
         ))
         fig_hist.add_trace(go.Histogram(
-            x=tr_growth_df["생중량"], 
-            name="미생물 처리구 (평균 {:.2f}g)".format(tr_growth_df["생중량"].mean()), 
-            marker_color="mediumseagreen", opacity=0.6, nbinsx=10
+            x=tr_growth_df["생중량"], name=f"미생물 처리구 (평균 {t_mean_w:.2f}g)",
+            marker_color="#2ecc71", opacity=0.6, xbins=dict(start=7, end=27, size=2)
         ))
+        fig_hist.add_vline(x=u_mean_w, line_dash="dash", line_color="#555555", line_width=2)
+        fig_hist.add_vline(x=t_mean_w, line_dash="dash", line_color="#1e8449", line_width=2)
+
         fig_hist.update_layout(
-            barmode="overlay", 
-            title="그룹별 생중량 빈도 분포 비교[cite: 13]", 
-            xaxis_title="생중량 (g)", 
-            yaxis_title="개체 수",
-            height=400
+            barmode="overlay", xaxis_title="생중량 (g)", yaxis_title="개체 수",
+            height=380, legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1)
         )
         set_fig_font(fig_hist)
         st.plotly_chart(fig_hist, use_container_width=True)
 
-# 탭 3: 개체별 생육 및 예측 분석
+# =====================================================================
+# 탭 3: 생중량 결정 핵심 요인 (상위 25% vs 하위 25% & 회귀 예측)
+# =====================================================================
 with tab3:
-    st.markdown("### 📈 개체별 생육 상관관계 및 예측 모델")
-    
-    unt_growth_df['그룹'] = '미생물 미처리구'
-    tr_growth_df['그룹'] = '미생물 처리구'
-    combined_df = pd.concat([unt_growth_df, tr_growth_df], ignore_index=True)
-    
-    if "잎 수" in combined_df.columns and "생중량" in combined_df.columns:
-        valid_data = combined_df[["잎 수", "생중량", "그룹"]].dropna()
-        
-        x = valid_data["잎 수"].values
-        y = valid_data["생중량"].values
-        slope, intercept = np.polyfit(x, y, 1)
-        r_corr = np.corrcoef(x, y)[0, 1]
-        r2 = r_corr ** 2
-        
-        fig_sc = px.scatter(
-            valid_data, x="잎 수", y="생중량", color="그룹",
-            color_discrete_map={"미생물 미처리구": "gray", "미생물 처리구": "mediumseagreen"},
-            title=f"잎 수와 생중량의 관계 및 선형회귀선 (상관계수 r = {r_corr:.3f}, R² = {r2:.3f})[cite: 16, 17]",
-            labels={"잎 수": "잎 수 (장)", "생중량": "생중량 (g)"}
-        )
-        
-        x_line = np.array([x.min(), x.max()])
-        y_line = slope * x_line + intercept
-        fig_sc.add_trace(go.Scatter(
-            x=x_line, y=y_line, mode="lines",
-            name=f"회귀선: y = {slope:.4f}x + {intercept:.4f} (R²={r2:.3f})[cite: 17]",
-            line=dict(color="red", dash="dash", width=2.5)
-        ))
-        
-        fig_sc.update_layout(height=500, legend=dict(x=0.02, y=0.98))
-        set_fig_font(fig_sc)
-        st.plotly_chart(fig_sc, use_container_width=True)
-        
-        st.success(
-            f"💡 **분석 인사이트**: 잎 수와 생중량 사이에는 뚜렷한 양의 상관관계가 나타났으며, "
-            f"회귀식($y = {slope:.4f}x + {intercept:.4f}$, $R^2 = {r2:.3f}$)을 통해 확인할 수 있듯 "
-            f"생중량을 결정하는 가장 핵심적인 요인은 미생물 처리 여부가 아니라 **잎의 발달 정도(잎 수)**임을 명확히 알 수 있습니다[cite: 4, 16, 17]!"
-        )
+    st.markdown("### 🏆 그렇다면 무엇이 식물의 생중량을 결정했을까?")
+    st.success("**핵심 발견:** 미생물 처리 여부가 아니라 **'잎 수'**가 생중량을 가르는 가장 결정적인 요인(상관계수 r = 0.59)이었습니다!")
+
+    u_temp = unt_growth_df.copy()
+    u_temp["그룹"] = "미생물 미처리구"
+    t_temp = tr_growth_df.copy()
+    t_temp["그룹"] = "미생물 처리구"
+    all_df = pd.concat([u_temp, t_temp], ignore_index=True)
+
+    # 1. 상위 25% vs 하위 25% 비교 (보고서 3.3절 반영)
+    if "생중량" in all_df.columns:
+        sorted_df = all_df.dropna(subset=["생중량"]).sort_values("생중량", ascending=False).reset_index(drop=True)
+        n_q = max(1, int(len(sorted_df) * 0.25))  # 전체 66개체 중 상위 16개, 하위 16개
+        top_q = sorted_df.head(n_q)
+        bot_q = sorted_df.tail(n_q)
+
+        st.markdown(f"#### 🥇 생중량 상위 25%({n_q}개체) vs 하위 25%({n_q}개체) 비교")
+        st.caption(f"상위 그룹에는 미처리구 {sum(top_q['그룹']=='미생물 미처리구')}개체·처리구 {sum(top_q['그룹']=='미생물 처리구')}개체가, 하위 그룹에는 미처리구 {sum(bot_q['그룹']=='미생물 미처리구')}개체·처리구 {sum(bot_q['그룹']=='미생물 처리구')}개체가 섞여 있어 처리 여부와는 무관했습니다.")
+
+        q_cols = ["잎 수", "지상부 길이", "지하부 길이", "생중량"]
+        q_titles = ["잎 수 (장) [약 1.88배 차이]", "지상부 길이 (mm)", "지하부 길이 (mm)", "생중량 (g) [약 2.11배 차이]"]
+        fig_q = make_subplots(rows=1, cols=4, subplot_titles=q_titles)
+
+        for i, col in enumerate(q_cols, 1):
+            if col in all_df.columns:
+                fig_q.add_trace(go.Bar(
+                    x=["상위 25%", "하위 25%"],
+                    y=[top_q[col].mean(), bot_q[col].mean()],
+                    error_y=dict(type="data", array=[top_q[col].std(), bot_q[col].std()]),
+                    marker_color=["#2980b9", "#f39c12"],
+                    text=[f"{top_q[col].mean():.1f}", f"{bot_q[col].mean():.1f}"],
+                    textposition="auto",
+                    showlegend=False
+                ), row=1, col=i)
+
+        fig_q.update_layout(height=380)
+        set_fig_font(fig_q)
+        st.plotly_chart(fig_q, use_container_width=True)
+
+    st.divider()
+
+    # 2. 상관계수 히트맵 & 잎 수-생중량 선형회귀 산점도 (나란히 배치)
+    col_left, col_right = st.columns([1, 1.3])
+
+    with col_left:
+        st.markdown("#### 🔗 생육 지표 간 상관계수 (전체 66개체)")
+        corr_cols = [c for c in ["잎 수", "지상부 길이", "지하부 길이", "생중량"] if c in all_df.columns]
+        if len(corr_cols) >= 2:
+            corr_mat = all_df[corr_cols].corr().round(2)
+            fig_hm = px.imshow(
+                corr_mat,
+                text_auto=True,
+                color_continuous_scale="RdBu_r",
+                zmin=-1, zmax=1,
+                aspect="auto"
+            )
+            fig_hm.update_layout(height=420, margin=dict(l=10, r=10, t=30, b=10))
+            set_fig_font(fig_hm)
+            st.plotly_chart(fig_hm, use_container_width=True)
+
+    with col_right:
+        st.markdown("#### 📈 잎 수로 생중량 예측하기 (선형회귀 모델)")
+        if "잎 수" in all_df.columns and "생중량" in all_df.columns:
+            valid = all_df[["잎 수", "생중량", "그룹"]].dropna()
+            x = valid["잎 수"].values
+            y = valid["생중량"].values
+            slope, intercept = np.polyfit(x, y, 1)
+            r2 = np.corrcoef(x, y)[0, 1] ** 2
+
+            fig_reg = px.scatter(
+                valid, x="잎 수", y="생중량", color="그룹",
+                color_discrete_map={"미생물 미처리구": "#7f8c8d", "미생물 처리구": "#2ecc71"},
+                labels={"잎 수": "잎 수 (장)", "생중량": "생중량 (g)"}
+            )
+            x_line = np.array([x.min(), x.max()])
+            y_line = slope * x_line + intercept
+            fig_reg.add_trace(go.Scatter(
+                x=x_line, y=y_line, mode="lines",
+                name=f"예측식: y = {slope:.4f}x + {intercept:.2f} (R²={r2:.3f})",
+                line=dict(color="#e74c3c", width=2.5, dash="dash")
+            ))
+            fig_reg.update_layout(
+                height=420,
+                margin=dict(l=10, r=10, t=30, b=10),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+            )
+            set_fig_font(fig_reg)
+            st.plotly_chart(fig_reg, use_container_width=True)
+
+# =====================================================================
+# 탭 4: 한계점 및 결론 (보고서 4~6절 발표용 요약)
+# =====================================================================
+with tab4:
+    st.markdown("### 📝 최종 결론 및 향후 개선 방향")
+
+    c_left, c_right = st.columns(2)
+    with c_left:
+        st.markdown("""
+        <div class="step-card">
+            <h4>✅ 이번 실험의 핵심 결론</h4>
+            <ul>
+                <li><b>미생물 처리 효과 미확인:</b> 미처리구(14.86g)와 처리구(14.64g)의 평균 생중량 차이가 없었으며(p=0.84), 길이·잎 수 모두 통계적으로 유의한 차이가 없었습니다.</li>
+                <li><b>잎 수의 중요성 발견:</b> 전체 66개체 분석 결과, 생중량과 가장 높은 상관관계를 보인 항목은 <b>잎 수(r = 0.59)</b>였습니다.</li>
+                <li><b>단순 예측 모델 도출:</b> <i>예측 생중량(g) = 0.1145 × 잎 수 + 7.07</i> (설명력 R² = 0.352)</li>
+            </ul>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with c_right:
+        st.markdown("""
+        <div class="step-card">
+            <h4>⚠️ 실험의 한계점 및 향후 제언</h4>
+            <ul>
+                <li><b>물 온도 통제 한계:</b> 두 그룹의 다른 조건은 같았으나 평균 물 온도가 약 2.6℃(미처리 23.7℃ vs 처리 21.1℃) 달라 순수 미생물 효과만 분리하기 어려웠습니다.</li>
+                <li><b>개체별 위치 정보 부재:</b> 스마트팜 내 포트 위치(광량 차이 등)와 초기 생장 크기 기록이 누락되어 개체 간 편차 원인을 완벽히 통제하지 못했습니다.</li>
+                <li><b>개선 방향:</b> 다음 재배에서는 물 온도 등 모든 환경 변수를 동일하게 통제하고, 개체별 초기 크기와 재배 위치 좌표를 함께 기록할 필요가 있습니다.</li>
+            </ul>
+        </div>
+        """, unsafe_allow_html=True)
