@@ -94,7 +94,6 @@ def read_xlsx_pure(data_bytes):
 def read_data_file(file):
     name = file.name.lower()
     data = file.getvalue()
-    # ZIP 시그니처(PK)가 있거나 .xlsx 확장자인 경우 엑셀 리더 우선 사용
     if name.endswith(".xlsx") or name.endswith(".xls") or data[:2] == b"PK":
         try:
             return read_xlsx_pure(data)
@@ -111,7 +110,7 @@ def read_data_file(file):
     return pd.DataFrame()
 
 # ─────────────────────────────────────────────
-# 열 이름 및 데이터 형식 표준화 함수
+# 열 이름 및 데이터 형식 표준화 함수 (최신 패키지 호환 안정성 강화)
 # ─────────────────────────────────────────────
 def std_cols(df):
     if df is None or df.empty:
@@ -174,20 +173,27 @@ def std_cols(df):
     if "생중량" not in df.columns and {"지상부 질량", "지하부 질량"} <= set(df.columns):
         df["생중량"] = df["지상부 질량"] + df["지하부 질량"]
 
+    # 날짜 파싱 오류 방지형 안전 변환 로직
     if "time" in df.columns:
-        t = df["time"].astype(str).str.strip()
-        num_t = pd.to_numeric(t, errors="coerce")
-        is_serial = num_t.notna() & (num_t > 20000) & (num_t < 100000)
-        parsed = pd.to_datetime(t, errors="coerce", format="mixed")
-        if is_serial.any():
-            parsed[is_serial] = pd.to_datetime(num_t[is_serial], unit="D", origin="1899-12-30")
-        bad = parsed.isna() & t.str.match(r"^\d{8}_\d{1,2}$")
-        if bad.any():
-            parts = t[bad].str.split("_", expand=True)
-            parsed[bad] = pd.to_datetime(parts[0], format="%Y%m%d") + pd.to_timedelta(
-                parts[1].astype(int), unit="h"
-            )
-        df["time"] = parsed
+        t_raw = df["time"]
+        if pd.api.types.is_numeric_dtype(t_raw):
+            df["time"] = pd.to_datetime(t_raw, unit="D", origin="1899-12-30", errors="coerce")
+        else:
+            t_str = t_raw.astype(str).str.strip()
+            num_t = pd.to_numeric(t_str, errors="coerce")
+            is_serial = num_t.notna() & (num_t > 20000) & (num_t < 100000)
+            
+            parsed = pd.to_datetime(t_str, errors="coerce", format="mixed")
+            if is_serial.any():
+                serial_dt = pd.to_datetime(num_t[is_serial], unit="D", origin="1899-12-30", errors="coerce")
+                parsed = parsed.fillna(serial_dt)
+            
+            bad = parsed.isna() & t_str.str.match(r"^\d{8}_\d{1,2}$")
+            if bad.any():
+                parts = t_str[bad].str.split("_", expand=True)
+                custom_dt = pd.to_datetime(parts[0], format="%Y%m%d", errors="coerce") + pd.to_timedelta(parts[1].astype(int, errors="coerce"), unit="h")
+                parsed = parsed.fillna(custom_dt)
+            df["time"] = parsed
     return df
 
 def pair_env_growth(df_a, df_b):
@@ -531,6 +537,7 @@ with tab3:
 # =====================================================================
 # 탭 4: 한계점 및 결론
 # =====================================================================
+[cite: 3, 4]
 with tab4:
     st.markdown("### 📝 최종 결론 및 향후 개선 방향")
 
