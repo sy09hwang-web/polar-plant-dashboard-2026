@@ -110,21 +110,30 @@ def set_fig_font(fig):
     fig.update_layout(font=dict(family="Malgun Gothic, Apple SD Gothic Neo, sans-serif"))
 
 # ─────────────────────────────────────────────
-# 사이드바: 미생물 처리구 / 미처리구 파일 업로드
+# 사이드바: 4개 파일 업로드 (미처리구 환경/생육, 처리구 환경/생육)
 # ─────────────────────────────────────────────
-st.sidebar.title("📁 실험 데이터 업로드")
-st.sidebar.markdown("발표용 비교 분석을 위해 두 그룹의 데이터를 각각 업로드해주세요.")
+st.sidebar.title("📁 실험 데이터 업로드 (총 4개)")
+st.sidebar.markdown("미생물 미처리구와 처리구의 **환경 및 생육 데이터**를 각각 업로드해주세요.")
 
-untreated_file = st.sidebar.file_uploader("🌱 미생물 미처리구 파일", type=["csv", "xlsx", "xls"])
-treated_file = st.sidebar.file_uploader("🌿 미생물 처리구 파일", type=["csv", "xlsx", "xls"])
+st.sidebar.markdown("---")
+st.sidebar.subheader("🌱 미생물 미처리구")
+unt_env_file = st.sidebar.file_uploader("미처리구 환경 데이터", type=["csv", "xlsx", "xls"], key="unt_env")
+unt_growth_file = st.sidebar.file_uploader("미처리구 생육 결과 데이터", type=["csv", "xlsx", "xls"], key="unt_growth")
 
-if untreated_file is None or treated_file is None:
+st.sidebar.markdown("---")
+st.sidebar.subheader("🌿 미생물 처리구")
+tr_env_file = st.sidebar.file_uploader("처리구 환경 데이터", type=["csv", "xlsx", "xls"], key="tr_env")
+tr_growth_file = st.sidebar.file_uploader("처리구 생육 결과 데이터", type=["csv", "xlsx", "xls"], key="tr_growth")
+
+if not (unt_env_file and unt_growth_file and tr_env_file and tr_growth_file):
     st.title("🌱 우리 학교 극지식물 개체별 생육 차이 분석")
-    st.info("👈 왼쪽 사이드바에서 **미생물 미처리구**와 **미생물 처리구** 데이터 파일을 모두 업로드해 주세요.")
+    st.info("👈 왼쪽 사이드바에서 **미생물 미처리구(환경·생육)**와 **미생물 처리구(환경·생육)** 파일 총 4개를 모두 업로드해 주세요.")
     st.stop()
 
-untreated_df = std_cols(read_data_file(untreated_file))
-treated_df = std_cols(read_data_file(treated_file))
+unt_env_df = std_cols(read_data_file(unt_env_file))
+unt_growth_df = std_cols(read_data_file(unt_growth_file))
+tr_env_df = std_cols(read_data_file(tr_env_file))
+tr_growth_df = std_cols(read_data_file(tr_growth_file))
 
 # ─────────────────────────────────────────────
 # 메인 제목
@@ -133,7 +142,7 @@ st.title("🌱 우리 학교 극지식물 개체별 생육 차이 분석")
 st.caption("인천아라고등학교 극지식물 재배 실험 결과 발표용 대시보드")
 
 # ─────────────────────────────────────────────
-# 탭 구성 (발표용 핵심 내용 집중)
+# 탭 구성
 # ─────────────────────────────────────────────
 tab1, tab2, tab3 = st.tabs(["📊 핵심 요약 및 환경 비교", "🌿 미생물 처리 vs 미처리 비교", "📈 개체별 생육 및 예측 분석"])
 
@@ -153,20 +162,20 @@ with tab1:
     env_summary_data = {
         "환경 변수": ["온도 (℃)", "습도 (%)", "EC (mS/cm)", "pH", "물 온도 (℃)", "CO2 (ppm)"],
         "미생물 미처리구": [
-            f"{untreated_df['temperature'].mean():.2f}" if 'temperature' in untreated_df.columns else "-",
-            f"{untreated_df['humidity'].mean():.2f}" if 'humidity' in untreated_df.columns else "-",
-            f"{untreated_df['ec'].mean():.3f}" if 'ec' in untreated_df.columns else "-",
-            f"{untreated_df['ph'].mean():.2f}" if 'ph' in untreated_df.columns else "-",
-            f"{untreated_df['수온'].mean():.2f}" if '수온' in untreated_df.columns else "-",
-            f"{untreated_df['CO2'].mean():.1f}" if 'CO2' in untreated_df.columns else "-",
+            f"{unt_env_df['temperature'].mean():.2f}" if 'temperature' in unt_env_df.columns else "-",
+            f"{unt_env_df['humidity'].mean():.2f}" if 'humidity' in unt_env_df.columns else "-",
+            f"{unt_env_df['ec'].mean():.3f}" if 'ec' in unt_env_df.columns else "-",
+            f"{unt_env_df['ph'].mean():.2f}" if 'ph' in unt_env_df.columns else "-",
+            f"{unt_env_df['수온'].mean():.2f}" if '수온' in unt_env_df.columns else "-",
+            f"{unt_env_df['CO2'].mean():.1f}" if 'CO2' in unt_env_df.columns else "-",
         ],
         "미생물 처리구": [
-            f"{treated_df['temperature'].mean():.2f}" if 'temperature' in treated_df.columns else "-",
-            f"{treated_df['humidity'].mean():.2f}" if 'humidity' in treated_df.columns else "-",
-            f"{treated_df['ec'].mean():.3f}" if 'ec' in treated_df.columns else "-",
-            f"{treated_df['ph'].mean():.2f}" if 'ph' in treated_df.columns else "-",
-            f"{treated_df['수온'].mean():.2f}" if '수온' in treated_df.columns else "-",
-            f"{treated_df['CO2'].mean():.1f}" if 'CO2' in treated_df.columns else "-",
+            f"{tr_env_df['temperature'].mean():.2f}" if 'temperature' in tr_env_df.columns else "-",
+            f"{tr_env_df['humidity'].mean():.2f}" if 'humidity' in tr_env_df.columns else "-",
+            f"{tr_env_df['ec'].mean():.3f}" if 'ec' in tr_env_df.columns else "-",
+            f"{tr_env_df['ph'].mean():.2f}" if 'ph' in tr_env_df.columns else "-",
+            f"{tr_env_df['수온'].mean():.2f}" if '수온' in tr_env_df.columns else "-",
+            f"{tr_env_df['CO2'].mean():.1f}" if 'CO2' in tr_env_df.columns else "-",
         ]
     }
     st.dataframe(pd.DataFrame(env_summary_data), use_container_width=True, hide_index=True)
@@ -187,8 +196,8 @@ with tab2:
     
     for idx, (key, label) in enumerate(metrics_to_compare):
         with cols[idx]:
-            u_val = untreated_df[key].mean() if key in untreated_df.columns else 0
-            t_val = treated_df[key].mean() if key in treated_df.columns else 0
+            u_val = unt_growth_df[key].mean() if key in unt_growth_df.columns else 0
+            t_val = tr_growth_df[key].mean() if key in tr_growth_df.columns else 0
             st.metric(label, f"미처리: {u_val:.1f}", f"처리: {t_val:.1f}", delta_color="off")
 
     st.divider()
@@ -196,18 +205,18 @@ with tab2:
     fig_box = make_subplots(rows=1, cols=4, subplot_titles=[item[1] for item in metrics_to_compare])
     
     for idx, (key, label) in enumerate(metrics_to_compare, 1):
-        if key in untreated_df.columns and key in treated_df.columns:
-            fig_box.add_trace(go.Box(y=untreated_df[key], name="미생물 미처리구", marker_color="gray"), row=1, col=idx)
-            fig_box.add_trace(go.Box(y=treated_df[key], name="미생물 처리구", marker_color="mediumseagreen"), row=1, col=idx)
+        if key in unt_growth_df.columns and key in tr_growth_df.columns:
+            fig_box.add_trace(go.Box(y=unt_growth_df[key], name="미생물 미처리구", marker_color="gray"), row=1, col=idx)
+            fig_box.add_trace(go.Box(y=tr_growth_df[key], name="미생물 처리구", marker_color="mediumseagreen"), row=1, col=idx)
 
     fig_box.update_layout(height=400, showlegend=False, title_text="그룹별 생육 지표 분포 비교 (상자그림)")
     set_fig_font(fig_box)
     st.plotly_chart(fig_box, use_container_width=True)
 
-    if "생중량" in untreated_df.columns and "생중량" in treated_df.columns:
+    if "생중량" in unt_growth_df.columns and "생중량" in tr_growth_df.columns:
         fig_hist = go.Figure()
-        fig_hist.add_trace(go.Histogram(x=untreated_df["생중량"], name="미생물 미처리구 (평균 {:.2f}g)".format(untreated_df["생중량"].mean()), marker_color="gray", opacity=0.6))
-        fig_hist.add_trace(go.Histogram(x=treated_df["생중량"], name="미생물 처리구 (평균 {:.2f}g)".format(treated_df["생중량"].mean()), marker_color="mediumseagreen", opacity=0.6))
+        fig_hist.add_trace(go.Histogram(x=unt_growth_df["생중량"], name="미생물 미처리구 (평균 {:.2f}g)".format(unt_growth_df["생중량"].mean()), marker_color="gray", opacity=0.6))
+        fig_hist.add_trace(go.Histogram(x=tr_growth_df["생중량"], name="미생물 처리구 (평균 {:.2f}g)".format(tr_growth_df["생중량"].mean()), marker_color="mediumseagreen", opacity=0.6))
         fig_hist.update_layout(barmode="overlay", title="그룹별 생중량 분포 비교", xaxis_title="생중량 (g)", height=380)
         set_fig_font(fig_hist)
         st.plotly_chart(fig_hist, use_container_width=True)
@@ -216,9 +225,9 @@ with tab2:
 with tab3:
     st.markdown("### 📈 개체별 생육 상관관계 및 예측 모델")
     
-    untreated_df['그룹'] = '미생물 미처리구'
-    treated_df['그룹'] = '미생물 처리구'
-    combined_df = pd.concat([untreated_df, treated_df], ignore_index=True)
+    unt_growth_df['그룹'] = '미생물 미처리구'
+    tr_growth_df['그룹'] = '미생물 처리구'
+    combined_df = pd.concat([unt_growth_df, tr_growth_df], ignore_index=True)
     
     if "잎 수" in combined_df.columns and "생중량" in combined_df.columns:
         valid_data = combined_df[["잎 수", "생중량", "그룹"]].dropna()
