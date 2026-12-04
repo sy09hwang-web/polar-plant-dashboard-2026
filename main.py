@@ -1,4 +1,6 @@
 import io
+import zipfile
+import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -39,7 +41,77 @@ html, body, [class*="css"] {
 """, unsafe_allow_html=True)
 
 # ─────────────────────────────────────────────
-# 열 이름 표준화 함수 (괄호 및 단위 완벽 대응)
+# openpyxl 없이도 .xlsx 파일을 100% 읽어내는 순수 파이썬 리더
+# ─────────────────────────────────────────────
+def read_xlsx_pure(data_bytes):
+    with zipfile.ZipFile(io.BytesIO(data_bytes)) as z:
+        shared_strings = []
+        if "xl/sharedStrings.xml" in z.namelist():
+            root = ET.fromstring(z.read("xl/sharedStrings.xml"))
+            for si in root.findall(".//{*}si"):
+                texts = [t.text or "" for t in si.findall(".//{*}t")]
+                shared_strings.append("".join(texts))
+
+        sheet_files = sorted([
+            f for f in z.namelist()
+            if f.startswith("xl/worksheets/sheet") and f.endswith(".xml")
+        ])
+        if not sheet_files:
+            return pd.DataFrame()
+
+        root = ET.fromstring(z.read(sheet_files[0]))
+        rows = []
+        for row in root.findall(".//{*}row"):
+            row_vals = {}
+            for c in row.findall("{*}c"):
+                ref = c.attrib.get("r", "")
+                col_letters = "".join(ch for ch in ref if ch.isalpha())
+                col_idx = 0
+                for ch in col_letters:
+                    col_idx = col_idx * 26 + (ord(ch.upper()) - ord("A") + 1)
+                col_idx -= 1
+
+                t_type = c.attrib.get("t", "")
+                v_el = c.find("{*}v")
+                is_el = c.find("{*}is")
+                val = None
+                if t_type == "s" and v_el is not None and v_el.text is not None:
+                    val = shared_strings[int(v_el.text)]
+                elif t_type == "inlineStr" and is_el is not None:
+                    val = "".join(t.text or "" for t in is_el.findall(".//{*}t"))
+                elif v_el is not None and v_el.text is not None:
+                    val = v_el.text
+                if col_idx >= 0:
+                    row_vals[col_idx] = val
+            if row_vals:
+                max_c = max(row_vals.keys())
+                rows.append([row_vals.get(i, None) for i in range(max_c + 1)])
+
+        if len(rows) < 2:
+            return pd.DataFrame()
+        return pd.DataFrame(rows[1:], columns=rows[0])
+
+def read_data_file(file):
+    name = file.name.lower()
+    data = file.getvalue()
+    # ZIP 시그니처(PK)가 있거나 .xlsx 확장자인 경우 엑셀 리더 우선 사용
+    if name.endswith(".xlsx") or name.endswith(".xls") or data[:2] == b"PK":
+        try:
+            return read_xlsx_pure(data)
+        except Exception:
+            try:
+                return pd.read_excel(io.BytesIO(data))
+            except Exception:
+                pass
+    for enc in ("utf-8-sig", "cp949", "euc-kr"):
+        try:
+            return pd.read_csv(io.BytesIO(data), encoding=enc)
+        except Exception:
+            pass
+    return pd.DataFrame()
+
+# ─────────────────────────────────────────────
+# 열 이름 및 데이터 형식 표준화 함수
 # ─────────────────────────────────────────────
 def std_cols(df):
     if df is None or df.empty:
@@ -48,7 +120,16 @@ def std_cols(df):
     df.columns = [str(c).strip() for c in df.columns]
     rename = {}
     for c in df.columns:
-        k = c.lower().replace(" ", "").replace("_", "").replace("(", "").replace(")", "").replace("장", "").replace("mm", "").replace("g", "")
+        k = (
+            c.lower()
+            .replace(" ", "")
+            .replace("_", "")
+            .replace("(", "")
+            .replace(")", "")
+            .replace("장", "")
+            .replace("mm", "")
+            .replace("g", "")
+        )
         if any(w in k for w in ("time", "categories", "시간", "날짜", "datetime", "date")):
             rename[c] = "time"
         elif "watertemp" in k or "수온" in k or "물온도" in k:
@@ -78,47 +159,36 @@ def std_cols(df):
         elif "개체" in k:
             rename[c] = "개체번호"
     df = df.rename(columns=rename)
+
     for c in df.columns:
         if c in ("time", "개체번호"):
             continue
         if not pd.api.types.is_numeric_dtype(df[c]):
             num = pd.to_numeric(
-                df[c].astype(str).str.replace(",", "").
-                str.extract(r"(-?\d+\.?\d*)")[0],
-                errors="coerce"
+                df[c].astype(str).str.replace(",", "").str.extract(r"(-?\d+\.?\d*)")[0],
+                errors="coerce",
             )
             if num.notna().mean() >= 0.5:
                 df[c] = num
+
     if "생중량" not in df.columns and {"지상부 질량", "지하부 질량"} <= set(df.columns):
         df["생중량"] = df["지상부 질량"] + df["지하부 질량"]
+
     if "time" in df.columns:
         t = df["time"].astype(str).str.strip()
+        num_t = pd.to_numeric(t, errors="coerce")
+        is_serial = num_t.notna() & (num_t > 20000) & (num_t < 100000)
         parsed = pd.to_datetime(t, errors="coerce", format="mixed")
+        if is_serial.any():
+            parsed[is_serial] = pd.to_datetime(num_t[is_serial], unit="D", origin="1899-12-30")
         bad = parsed.isna() & t.str.match(r"^\d{8}_\d{1,2}$")
         if bad.any():
             parts = t[bad].str.split("_", expand=True)
-            parsed[bad] = pd.to_datetime(parts[0], format="%Y%m%d") + \
-                         pd.to_timedelta(parts[1].astype(int), unit="h")
+            parsed[bad] = pd.to_datetime(parts[0], format="%Y%m%d") + pd.to_timedelta(
+                parts[1].astype(int), unit="h"
+            )
         df["time"] = parsed
     return df
-
-def read_data_file(file):
-    name = file.name.lower()
-    data = file.getvalue()
-    try:
-        if name.endswith('.xlsx') or name.endswith('.xls'):
-            try:
-                return pd.read_excel(io.BytesIO(data))
-            except Exception:
-                pass
-        for enc in ("utf-8-sig", "cp949", "euc-kr"):
-            try:
-                return pd.read_csv(io.BytesIO(data), encoding=enc)
-            except Exception:
-                pass
-    except Exception as e:
-        st.error(f"파일을 읽는 중 오류가 발생했습니다: {e}")
-    return pd.DataFrame()
 
 def pair_env_growth(df_a, df_b):
     growth_keys = {"생중량", "잎 수", "지상부 길이", "지하부 길이", "개체번호"}
@@ -247,8 +317,8 @@ with tab1:
 
     if "time" in unt_env_df.columns and "time" in tr_env_df.columns:
         st.markdown("#### 📉 재배 기간 중 주요 환경 변화 (일평균 물 온도 및 pH)")
-        u_daily = unt_env_df.set_index("time").resample("D").mean(numeric_only=True).reset_index()
-        t_daily = tr_env_df.set_index("time").resample("D").mean(numeric_only=True).reset_index()
+        u_daily = unt_env_df.dropna(subset=["time"]).set_index("time").resample("D").mean(numeric_only=True).reset_index()
+        t_daily = tr_env_df.dropna(subset=["time"]).set_index("time").resample("D").mean(numeric_only=True).reset_index()
 
         fig_env = make_subplots(rows=1, cols=2, subplot_titles=["일평균 물 온도 (℃)", "일평균 pH 변화 (양액 교체 주기)"])
         if "수온" in u_daily.columns and "수온" in t_daily.columns:
