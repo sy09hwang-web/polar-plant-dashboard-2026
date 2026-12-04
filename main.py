@@ -39,7 +39,7 @@ html, body, [class*="css"] {
 """, unsafe_allow_html=True)
 
 # ─────────────────────────────────────────────
-# 열 이름 표준화 함수 (띄어쓰기·괄호 완벽 대응)
+# 열 이름 표준화 함수 (괄호 및 단위 완벽 대응)
 # ─────────────────────────────────────────────
 def std_cols(df):
     if df is None or df.empty:
@@ -48,7 +48,7 @@ def std_cols(df):
     df.columns = [str(c).strip() for c in df.columns]
     rename = {}
     for c in df.columns:
-        k = c.lower().replace(" ", "").replace("_", "")
+        k = c.lower().replace(" ", "").replace("_", "").replace("(", "").replace(")", "").replace("장", "").replace("mm", "").replace("g", "")
         if any(w in k for w in ("time", "categories", "시간", "날짜", "datetime", "date")):
             rename[c] = "time"
         elif "watertemp" in k or "수온" in k or "물온도" in k:
@@ -67,13 +67,13 @@ def std_cols(df):
             rename[c] = "생중량"
         elif "잎" in k:
             rename[c] = "잎 수"
-        elif "지상부" in k and "길이" in k:
+        elif "지상부길이" in k or ("지상부" in k and "길이" in k):
             rename[c] = "지상부 길이"
-        elif "지하부" in k and "길이" in k:
+        elif "지하부길이" in k or ("지하부" in k and "길이" in k):
             rename[c] = "지하부 길이"
-        elif "지상부" in k and ("질량" in k or "무게" in k):
+        elif "지상부질량" in k or ("지상부" in k and ("질량" in k or "무게" in k)):
             rename[c] = "지상부 질량"
-        elif "지하부" in k and ("질량" in k or "무게" in k):
+        elif "지하부질량" in k or ("지하부" in k and ("질량" in k or "무게" in k)):
             rename[c] = "지하부 질량"
         elif "개체" in k:
             rename[c] = "개체번호"
@@ -121,7 +121,6 @@ def read_data_file(file):
     return pd.DataFrame()
 
 def pair_env_growth(df_a, df_b):
-    """파일 2개를 넣었을 때 환경 데이터와 생육 데이터를 자동으로 올바르게 짝지어 반환"""
     growth_keys = {"생중량", "잎 수", "지상부 길이", "지하부 길이", "개체번호"}
     if len(growth_keys & set(df_a.columns)) >= 2:
         return df_b, df_a
@@ -270,7 +269,6 @@ with tab2:
     st.markdown("### 🔍 가설 검증: 미생물 처리가 생육 차이를 만들었을까?")
     st.warning("**결론부터 말씀드리면: 미생물 처리 효과는 통계적으로 확인되지 않았습니다 (p = 0.84, 기각).** 두 그룹의 평균과 분포가 거의 동일합니다.")
 
-    # 핵심 4대 지표 카드
     metrics_info = [
         ("생중량", "생중량 (g)", "p = 0.84 (차이 없음)"),
         ("잎 수", "잎 수 (장)", "p = 0.40 (차이 없음)"),
@@ -291,7 +289,6 @@ with tab2:
 
     st.divider()
 
-    # 1. 4개 항목 상자그림 (2x2 격자로 넓고 선명하게 배치)
     st.markdown("#### 📦 그룹별 생육 지표 분포 비교 (상자그림 & 개별 개체 분포)")
     st.caption("상자와 평균점(점선)의 높이가 두 그룹 모두 비슷하게 겹쳐 있어, 미생물 처리에 따른 뚜렷한 생육 차이가 없음을 보여줍니다.")
 
@@ -344,7 +341,6 @@ with tab2:
 
     st.divider()
 
-    # 2. 생중량 분포 히스토그램 + 평균선
     if "생중량" in unt_growth_df.columns and "생중량" in tr_growth_df.columns:
         st.markdown("#### 📊 그룹별 생중량 분포 비교 (점선 = 그룹 평균)")
         u_w = unt_growth_df["생중량"].dropna()
@@ -376,7 +372,7 @@ with tab2:
 # =====================================================================
 with tab3:
     st.markdown("### 🏆 그렇다면 무엇이 식물의 생중량을 결정했을까?")
-    st.success("**핵심 발견:** 미생물 처리 여부가 아니라 **'잎 수'**가 생중량을 가르는 가장 결정적인 요인(상관계수 r = 0.59)이었습니다!")
+    st.success("**핵심 발견:** 미생물 처리 여부가 아니라 **잎 수**가 생중량을 가르는 가장 결정적인 요인(상관계수 r = 0.59)이었습니다!")
 
     u_temp = unt_growth_df.copy()
     u_temp["그룹"] = "미생물 미처리구"
@@ -384,7 +380,6 @@ with tab3:
     t_temp["그룹"] = "미생물 처리구"
     all_df = pd.concat([u_temp, t_temp], ignore_index=True)
 
-    # 1. 상위 25% vs 하위 25% 비교
     if "생중량" in all_df.columns:
         sorted_df = all_df.dropna(subset=["생중량"]).sort_values("생중량", ascending=False).reset_index(drop=True)
         n_q = max(1, int(len(sorted_df) * 0.25))
@@ -416,7 +411,6 @@ with tab3:
 
     st.divider()
 
-    # 2. 상관계수 히트맵 & 잎 수-생중량 선형회귀 산점도
     col_left, col_right = st.columns([1, 1.3])
 
     with col_left:
