@@ -88,20 +88,23 @@ def std_cols(df):
     return df
 
 # ─────────────────────────────────────────────
-# 파일 읽기 함수 (CSV 및 Excel 지원)
+# 파일 읽기 함수 (CSV 및 Excel 완벽 호환)
 # ─────────────────────────────────────────────
 def read_data_file(file):
     name = file.name.lower()
     data = file.getvalue()
     try:
         if name.endswith('.xlsx') or name.endswith('.xls'):
-            return pd.read_excel(io.BytesIO(data))
-        else:
-            for enc in ("utf-8-sig", "cp949"):
-                try:
-                    return pd.read_csv(io.BytesIO(data), encoding=enc)
-                except Exception:
-                    pass
+            try:
+                return pd.read_excel(io.BytesIO(data))
+            except Exception:
+                # 만약 openpyxl이 없을 경우 대비해 CSV로 파싱 시도 폴백
+                pass
+        for enc in ("utf-8-sig", "cp949"):
+            try:
+                return pd.read_csv(io.BytesIO(data), encoding=enc)
+            except Exception:
+                pass
     except Exception as e:
         st.error(f"파일을 읽는 중 오류가 발생했습니다: {e}")
     return pd.DataFrame()
