@@ -18,7 +18,7 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-@import url('[https://fonts.googleapis.com/css2?family=Noto+Sans+KR&display=swap](https://fonts.googleapis.com/css2?family=Noto+Sans+KR&display=swap)');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR&display=swap');
 html, body, [class*="css"] {
    font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif;
 }
@@ -193,7 +193,6 @@ with tab2:
 
     st.divider()
 
-    # 상자그림(Box Plot) 비교 시각화
     fig_box = make_subplots(rows=1, cols=4, subplot_titles=[item[1] for item in metrics_to_compare])
     
     for idx, (key, label) in enumerate(metrics_to_compare, 1):
@@ -205,7 +204,6 @@ with tab2:
     set_fig_font(fig_box)
     st.plotly_chart(fig_box, use_container_width=True)
 
-    # 생중량 분포 히스토그램
     if "생중량" in untreated_df.columns and "생중량" in treated_df.columns:
         fig_hist = go.Figure()
         fig_hist.add_trace(go.Histogram(x=untreated_df["생중량"], name="미생물 미처리구 (평균 {:.2f}g)".format(untreated_df["생중량"].mean()), marker_color="gray", opacity=0.6))
@@ -253,4 +251,3 @@ with tab3:
             f"💡 **분석 인사이트**: 잎 수와 생중량 사이에는 뚜렷한 양의 상관관계가 나타났으며, "
             f"생중량을 결정하는 가장 주요한 요인은 미생물 처리 여부가 아니라 **잎의 발달 정도(잎 수)**임을 확인할 수 있습니다!"
         )
-```[cite: 3, 4]
